@@ -1,6 +1,7 @@
 // node scripts/story.test.mjs — self-check for src/story.js
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { episodeProblems, pickNextEpisode, nextWordProgress } from '../src/story.js';
+import { validEpisodes, episodeProblems, pickNextEpisode, nextWordProgress } from '../src/story.js';
 
 const email = {
   kind: 'email', word: 'verify', from: 'Ms. Chen', setup: '主管寄信',
@@ -43,4 +44,9 @@ assert.equal(pickNextEpisode([a, b], vocab, ['a', 'b']), null);
 
 assert.deepEqual(nextWordProgress({ missCount: 1 }, true, 5), { missCount: 0, lastSeen: 5 });
 assert.deepEqual(nextWordProgress({}, false, 5), { missCount: 1, lastSeen: 5 });
-console.log('story.test: all passed');
+
+test('validEpisodes matches vocabulary ignoring case and spaces and excludes invalid stories', () => {
+  const book = [{ word: ' Verify ' }, { word: 'SHIPMENT' }];
+  assert.deepEqual(validEpisodes([good, { ...good, ending: '' }], book), [good]);
+  assert.deepEqual(validEpisodes([good], book.slice(0, 1)), []);
+});
