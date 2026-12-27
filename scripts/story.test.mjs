@@ -1,6 +1,7 @@
 // node scripts/story.test.mjs — self-check for src/story.js
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { episodeProblems, pickNextEpisode, nextWordProgress } from '../src/story.js';
+import { sceneProblems, validEpisodes, episodeProblems, pickNextEpisode, nextWordProgress } from '../src/story.js';
 
 const email = {
   kind: 'email', word: 'verify', from: 'Ms. Chen', setup: '主管寄信',
@@ -43,4 +44,33 @@ assert.equal(pickNextEpisode([a, b], vocab, ['a', 'b']), null);
 
 assert.deepEqual(nextWordProgress({ missCount: 1 }, true, 5), { missCount: 0, lastSeen: 5 });
 assert.deepEqual(nextWordProgress({}, false, 5), { missCount: 1, lastSeen: 5 });
-console.log('story.test: all passed');
+
+test('validEpisodes matches vocabulary ignoring case and spaces and excludes invalid stories', () => {
+  const book = [{ word: ' Verify ' }, { word: 'SHIPMENT' }];
+  assert.deepEqual(validEpisodes([good, { ...good, ending: '' }], book), [good]);
+  assert.deepEqual(validEpisodes([good], book.slice(0, 1)), []);
+});
+
+test('mastered words contribute no past misses to episode priority', {
+  skip: 'BUG #6: a mastered word outranks a new word after one miss.'
+}, () => {
+  const book = [{ word: 'verify', status: true, missCount: 1, lastSeen: 1 }, { word: 'shipment' }];
+  assert.equal(pickNextEpisode([ep('new', [call]), b], book, []).id, 'new');
+});
+
+test('email answers must match the target even when it appears outside the blank', {
+  skip: 'BUG #7: a target elsewhere in the sentence validates an unrelated answer.'
+}, () => {
+  const scene = {
+    ...email, text: 'Verify it and ____ it.', answer: 'postpone',
+    rescue: { ...email.rescue, answer: 'postpone', options: ['postpone', 'verify'] }
+  };
+  assert.ok(sceneProblems(scene, 'verify').length);
+});
+
+test('validated scenes must offer an exact selectable answer', {
+  skip: 'BUG #8: whitespace around the only correct option prevents a match during play.'
+}, () => {
+  const scene = { ...email, options: [' verify ', 'postpone', 'reimburse'] };
+  assert.ok(sceneProblems(scene, 'verify').length);
+});
