@@ -74,11 +74,35 @@ test('generateQuiz respects count and every question has exactly one option matc
   }
 });
 
-test('sentence-fill questions never show the target word in the prompt', () => {
+test('eligible sentences generate fill questions that hide the target word', () => {
   const data = vocab.map(v => ({ ...v, sent: `Please ${v.word} it today.` }));
-  for (let i = 0; i < 50; i++) {
-    for (const q of generateQuiz(data, { count: 'all' }).questions) {
-      if (q.type === 'sentence-fill') assert.ok(!q.prompt.includes(q.item.word) && q.prompt.includes('___'));
-    }
+  // Put the last available type (sentence-fill) first in the shuffle.
+  const quiz = generateQuiz(data, { count: 'all', rng: () => 0.3 });
+  const fills = quiz.questions.filter(q => q.type === 'sentence-fill');
+  assert.equal(fills.length, data.length);
+  for (const q of fills) {
+    assert.equal(q.prompt, 'Please ___ it today.');
   }
+});
+
+test('Chinese prompts never mark another matching translation as wrong', {
+  skip: 'BUG #2: luggage is a wrong option for the shared meaning 行李.'
+}, () => {
+  const data = [mk('baggage', '行李'), mk('luggage', '行李'), ...vocab];
+  const quiz = generateQuiz([data[0]], { allVocabulary: data, rng: () => 0.99 });
+  const [question] = quiz.questions;
+  assert.equal(question.prompt, '行李');
+  assert.ok(!question.options.some(o => o.value === 'luggage' && !o.isCorrect));
+});
+
+test('sentence blanks hide every occurrence of the answer regardless of case', {
+  skip: 'BUG #10: only the first occurrence is hidden.'
+}, () => {
+  assert.equal(makeSentenceBlank('Verify it, then verify again.', 'verify'), '___ it, then ___ again.');
+});
+
+test('quiz requests reject zero, negative and fractional question counts', {
+  skip: 'BUG #14: invalid counts silently produce quizzes.'
+}, () => {
+  assert.deepEqual([0, -1, 1.5].map(count => generateQuiz(vocab, { count }).ok), [false, false, false]);
 });

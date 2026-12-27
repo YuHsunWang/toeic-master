@@ -55,7 +55,7 @@ test('legacy AI entries convert flat translations and sentences into a sense', (
 });
 
 test('legacy AI entries without a definition in either language are rejected', {
-  skip: 'Bug: the legacy importer creates a sense even when both definitions are empty.'
+  skip: 'BUG #9: the legacy importer creates a sense even when both definitions are empty.'
 }, () => {
   assert.throws(() => validateGeneratedWords([{ word: 'file', type: 'Reading' }]), /no valid words/);
 });
@@ -73,4 +73,43 @@ test('quizzes preserve legacy translations and default missing fields to empty s
   const item = { word: 'file', zh: '檔案', sent: 'Open the file.' };
   assert.deepEqual(flattenForQuiz(item), { ...item, en: '' });
   assert.deepEqual(flattenForQuiz({}), { zh: '', en: '', sent: '' });
+});
+
+test('AI imports preserve valid Unicode when shortening Chinese definitions', {
+  skip: 'BUG #13: truncation splits a supplementary character.'
+}, () => {
+  const zh = '字'.repeat(159) + '𠮷';
+  const [item] = validateGeneratedWords([{ ...word, senses: [{ zh }] }]).items;
+  assert.ok(item.senses[0].zh.isWellFormed());
+});
+
+test('theme initialization uses the default when storage access is denied', {
+  skip: 'BUG #5: a storage SecurityError prevents startup.'
+}, () => {
+  const constants = source.match(/const THEME_STORAGE_KEY[\s\S]*?\];/)[0];
+  const initializer = source.match(/const \[theme, setTheme\] = useState\(([\s\S]*?)\);\n  const \[isGenerating/)[1];
+  const initialize = new Function('window', constants + `return (${initializer})();`);
+  assert.equal(initialize({
+    get localStorage() { throw new DOMException('Denied', 'SecurityError'); }
+  }), 'warm-sand');
+});
+
+test('a failed progress write keeps a correct story answer open for retry', {
+  skip: 'BUG #4: the story accepts the answer even when saving fails.'
+}, async () => {
+  const panel = readFileSync(new URL('../src/StoryPanel.jsx', import.meta.url), 'utf8');
+  const handlers = panel.match(/const resolve = async[\s\S]*?(?=const pickRescue)/)[0];
+  // Observe the detached write so its rejection cannot escape the test.
+  const makePick = new Function('scene', 'setPicked', 'storyDb', 'observe',
+    handlers.replace('const resolve = async', 'const save = async') +
+    'const resolve = firstTry => observe(save(firstTry)); return pick;');
+  let picked = null;
+  let write;
+  const failure = new Error('write failed');
+  const pick = makePick({ word: 'verify', answer: 'verify' }, value => { picked = value; },
+    { async updateWord() { throw failure; } },
+    promise => { write = promise.catch(error => assert.equal(error, failure)); return promise; });
+  await pick('verify');
+  await write;
+  assert.equal(picked, null);
 });
